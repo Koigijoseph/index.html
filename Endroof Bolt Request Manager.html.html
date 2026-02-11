@@ -3,121 +3,83 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Endroof Bolt Request Manager</title>
+    <title>Bolt Request Manager</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+    
     <style>
         @keyframes slide-in {
-            from {
-                transform: translateX(100%);
-                opacity: 0;
-            }
-            to {
-                transform: translateX(0);
-                opacity: 1;
-            }
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
         }
         
-        .animate-slide-in {
-            animation: slide-in 0.3s ease-out;
-        }
+        .animate-slide-in { animation: slide-in 0.3s ease-out; }
+        .status-pending { background-color: #fef3c7; color: #92400e; }
+        .status-approved { background-color: #d1fae5; color: #065f46; }
+        .status-rejected { background-color: #fee2e2; color: #991b1b; }
+        .role-worker { background-color: #3b82f6; color: white; }
+        .role-manager { background-color: #10b981; color: white; }
+        .role-admin { background-color: #8b5cf6; color: white; }
         
-        .status-pending {
-            background-color: #fef3c7;
-            color: #92400e;
-        }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #10b981; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #059669; }
         
-        .status-approved {
-            background-color: #d1fae5;
-            color: #065f46;
-        }
+        .hidden { display: none !important; }
+        .modal-backdrop { background-color: rgba(0, 0, 0, 0.5); }
+        .compact-request-item { padding: 1rem; border-bottom: 1px solid #e5e7eb; transition: background-color 0.2s; }
+        .compact-request-item:hover { background-color: #f9fafb; }
+        .requests-container { max-height: 500px; overflow-y: auto; }
+        .status-badge { padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 600; }
         
-        .status-rejected {
-            background-color: #fee2e2;
-            color: #991b1b;
-        }
-        
-        .role-staff {
-            background-color: #3b82f6;
-            color: white;
-        }
-        
-        .role-manager {
-            background-color: #10b981;
-            color: white;
-        }
-        
-        .role-admin {
-            background-color: #8b5cf6;
-            color: white;
-        }
-        
-        /* Custom scrollbar */
-        ::-webkit-scrollbar {
-            width: 8px;
-        }
-        
-        ::-webkit-scrollbar-track {
-            background: #f1f1f1;
-        }
-        
-        ::-webkit-scrollbar-thumb {
+        /* Sync indicator */
+        .sync-indicator {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
             background: #10b981;
-            border-radius: 4px;
-        }
-        
-        ::-webkit-scrollbar-thumb:hover {
-            background: #059669;
-        }
-        
-        /* Hidden class for toggling */
-        .hidden {
-            display: none !important;
-        }
-        
-        /* Modal styles */
-        .modal-backdrop {
-            background-color: rgba(0, 0, 0, 0.5);
-        }
-        
-        /* Compact requests list */
-        .compact-request-item {
-            padding: 1rem;
-            border-bottom: 1px solid #e5e7eb;
-            transition: background-color 0.2s;
-        }
-        
-        .compact-request-item:hover {
-            background-color: #f9fafb;
-        }
-        
-        .requests-container {
-            max-height: 500px;
-            overflow-y: auto;
-        }
-        
-        /* Status badges */
-        .status-badge {
-            padding: 0.25rem 0.75rem;
-            border-radius: 9999px;
-            font-size: 0.75rem;
-            font-weight: 600;
-            display: inline-flex;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            display: flex;
             align-items: center;
-            gap: 0.25rem;
+            gap: 8px;
+            z-index: 1000;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        .sync-indicator.offline {
+            background: #ef4444;
+        }
+        
+        .sync-indicator.syncing {
+            background: #f59e0b;
         }
     </style>
 </head>
 <body class="bg-gray-50">
+    <!-- Sync Indicator -->
+    <div id="syncIndicator" class="sync-indicator hidden">
+        <i class="fas fa-sync-alt"></i>
+        <span id="syncStatus">Connecting...</span>
+    </div>
+
     <!-- Login Modal -->
     <div id="loginModal" class="min-h-screen bg-gradient-to-br from-green-400 to-green-600 flex items-center justify-center p-6 fixed inset-0 z-50">
         <div class="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full">
             <div class="text-center mb-6">
                 <div class="text-6xl mb-4">🚗</div>
-                <h1 class="text-3xl font-bold text-gray-800 mb-2">Endroof Bolt Request Manager</h1>
+                <h1 class="text-3xl font-bold text-gray-800 mb-2">Bolt Request Manager</h1>
                 <p class="text-gray-600">Login to your account</p>
+                <p class="text-sm text-green-600 mt-2" id="networkStatus">🌐 Real-time Sync Enabled</p>
             </div>
-            <form id="loginForm">
+            <form id="loginForm" onsubmit="handleLogin(event)">
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-700 mb-1">
                         Username
@@ -154,6 +116,7 @@
                 
                 <div class="text-center">
                     <p class="text-gray-600 text-sm">Default admin: admin / admin123</p>
+                    <p class="text-xs text-gray-500 mt-2">All data is synchronized in real-time across all devices</p>
                 </div>
             </form>
         </div>
@@ -169,15 +132,19 @@
             <div class="max-w-6xl mx-auto">
                 <div class="flex justify-between items-center mb-4">
                     <div>
-                        <h1 class="text-3xl font-bold">🚗 Endroof Bolt Request Manager</h1>
+                        <h1 class="text-3xl font-bold">🚗 Bolt Request Manager</h1>
                         <div class="flex items-center gap-2 mt-1">
                             <p id="welcomeMessage" class="text-green-100">Welcome, User</p>
                             <span id="userRoleBadge" class="text-xs bg-white text-green-600 px-3 py-1 rounded-full font-semibold"></span>
+                            <span id="onlineStatus" class="text-xs bg-green-800 text-white px-2 py-1 rounded-full">
+                                <i class="fas fa-wifi mr-1"></i>Online
+                            </span>
                         </div>
                     </div>
                     <div class="flex items-center gap-3">
                         <button
                             id="downloadHistoryBtn"
+                            onclick="downloadHistory()"
                             class="flex items-center gap-2 bg-green-700 hover:bg-green-800 px-4 py-2 rounded-lg transition"
                         >
                             <i class="fas fa-download"></i>
@@ -185,6 +152,7 @@
                         </button>
                         <button
                             id="refreshBtn"
+                            onclick="loadData()"
                             class="flex items-center gap-2 bg-green-700 hover:bg-green-800 px-4 py-2 rounded-lg transition"
                         >
                             <i class="fas fa-sync-alt"></i>
@@ -193,6 +161,7 @@
                         <!-- Admin Panel Button -->
                         <button
                             id="adminPanelBtn"
+                            onclick="openAdminPanel()"
                             class="hidden flex items-center gap-2 bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded-lg transition"
                         >
                             <i class="fas fa-cog"></i>
@@ -200,6 +169,7 @@
                         </button>
                         <button
                             id="logoutBtn"
+                            onclick="logout()"
                             class="flex items-center gap-2 bg-red-600 hover:bg-red-700 px-4 py-2 rounded-lg transition"
                         >
                             <i class="fas fa-sign-out-alt"></i>
@@ -216,726 +186,444 @@
                     </div>
                     <!-- Manager notification badge -->
                     <div id="managerNotification" class="hidden">
-                        <span id="pendingCountBadge" class="bg-red-500 text-white text-sm px-3 py-1 rounded-full">
-                            <i class="fas fa-bell mr-1"></i>
-                            <span id="pendingCountDisplay">0</span> Pending Requests
-                        </span>
+                        <div class="px-4 py-2 rounded-lg bg-yellow-400 text-yellow-900 font-semibold animate-pulse">
+                            <i class="fas fa-bell mr-2"></i>
+                            <span id="pendingCount">0</span> Pending Request(s)
+                        </div>
                     </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="max-w-6xl mx-auto p-6">
+            <!-- Worker View -->
+            <div id="workerView" class="hidden">
+                <div class="bg-white rounded-xl shadow-lg p-6 mb-6">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+                        <i class="fas fa-plus-circle text-green-600"></i>
+                        Submit New Request
+                    </h2>
+                    <form id="requestForm" onsubmit="handleRequestSubmit(event)">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">From Location</label>
+                                <input
+                                    type="text"
+                                    id="fromLocation"
+                                    placeholder="e.g., Office, Home"
+                                    class="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">To Location</label>
+                                <input
+                                    type="text"
+                                    id="toLocation"
+                                    placeholder="e.g., Client Site, Meeting Venue"
+                                    class="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                                    required
+                                />
+                            </div>
+                        </div>
+                        <div class="mb-4">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Purpose of Trip</label>
+                            <textarea
+                                id="purpose"
+                                placeholder="e.g., Client meeting, delivery, site visit..."
+                                class="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                                rows="3"
+                                required
+                            ></textarea>
+                        </div>
+                        <div class="mb-4">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Requested Time</label>
+                            <input
+                                type="datetime-local"
+                                id="requestedTime"
+                                class="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                            />
+                        </div>
+                        <button
+                            type="submit"
+                            class="w-full bg-green-600 text-white py-3 rounded-lg font-semibold hover:bg-green-700 transition"
+                        >
+                            <i class="fas fa-paper-plane mr-2"></i>
+                            Submit Request
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Worker's Requests -->
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+                        <i class="fas fa-list text-green-600"></i>
+                        My Requests
+                    </h2>
+                    <div id="workerRequestsList" class="requests-container"></div>
+                </div>
+            </div>
+
+            <!-- Manager View -->
+            <div id="managerView" class="hidden">
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+                        <i class="fas fa-tasks text-green-600"></i>
+                        Pending Requests
+                    </h2>
+                    <div id="managerRequestsList" class="requests-container"></div>
                 </div>
             </div>
         </div>
 
         <!-- Admin Panel Modal -->
-        <div id="adminModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-6">
-            <div class="bg-white rounded-2xl shadow-2xl p-8 max-w-4xl w-full max-h-[90vh] overflow-y-auto">
-                <div class="flex justify-between items-center mb-6">
-                    <h2 class="text-2xl font-bold text-gray-800">
-                        <i class="fas fa-cog text-purple-600 mr-2"></i>
-                        Admin Panel - User Management
-                    </h2>
-                    <button
-                        id="closeAdminModalBtn"
-                        class="text-gray-500 hover:text-gray-700 text-2xl"
-                    >
-                        &times;
-                    </button>
+        <div id="adminPanelModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50">
+            <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full mx-4 max-h-[90vh] overflow-y-auto">
+                <div class="sticky top-0 bg-purple-600 text-white p-6 rounded-t-2xl">
+                    <div class="flex justify-between items-center">
+                        <h2 class="text-2xl font-bold flex items-center gap-2">
+                            <i class="fas fa-cog"></i>
+                            Admin Panel
+                        </h2>
+                        <button
+                            onclick="closeAdminPanel()"
+                            class="text-white hover:bg-purple-700 rounded-full w-10 h-10 flex items-center justify-center transition"
+                        >
+                            <i class="fas fa-times text-xl"></i>
+                        </button>
+                    </div>
                 </div>
                 
-                <!-- Create New User Form -->
-                <div class="bg-purple-50 border border-purple-200 rounded-lg p-6 mb-6">
-                    <h3 class="text-xl font-semibold text-gray-800 mb-4">Create New User</h3>
-                    <form id="createUserForm" class="space-y-4">
-                        <div class="grid md:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                    Full Name *
-                                </label>
-                                <input
-                                    type="text"
-                                    id="newUserName"
-                                    placeholder="Enter full name"
-                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                                    required
-                                />
+                <div class="p-6">
+                    <!-- Create User Section -->
+                    <div class="mb-8">
+                        <h3 class="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+                            <i class="fas fa-user-plus text-purple-600"></i>
+                            Create New User
+                        </h3>
+                        <form id="createUserForm" onsubmit="handleCreateUser(event)" class="bg-gray-50 p-4 rounded-lg">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Full Name</label>
+                                    <input
+                                        type="text"
+                                        id="newUserName"
+                                        placeholder="John Doe"
+                                        class="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Username</label>
+                                    <input
+                                        type="text"
+                                        id="newUserUsername"
+                                        placeholder="johndoe"
+                                        class="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                                        required
+                                    />
+                                </div>
                             </div>
-                            <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                    Username *
-                                </label>
-                                <input
-                                    type="text"
-                                    id="newUserUsername"
-                                    placeholder="Enter username"
-                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                                    required
-                                />
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+                                    <input
+                                        type="password"
+                                        id="newUserPassword"
+                                        placeholder="Min 6 characters"
+                                        class="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Confirm Password</label>
+                                    <input
+                                        type="password"
+                                        id="newUserConfirmPassword"
+                                        placeholder="Re-enter password"
+                                        class="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                                        required
+                                    />
+                                </div>
                             </div>
-                        </div>
-                        
-                        <div class="grid md:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                    Password *
-                                </label>
-                                <input
-                                    type="password"
-                                    id="newUserPassword"
-                                    placeholder="Enter password"
-                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                                    required
-                                />
+                            <div class="mb-4">
+                                <label class="block text-sm font-medium text-gray-700 mb-2">User Role</label>
+                                <div class="flex gap-3">
+                                    <button
+                                        type="button"
+                                        onclick="selectAdminRole('worker')"
+                                        class="role-selector flex-1 py-3 px-4 rounded-lg border-2 transition role-worker"
+                                        data-role="worker"
+                                    >
+                                        <i class="fas fa-user mr-2"></i>
+                                        Worker
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onclick="selectAdminRole('manager')"
+                                        class="role-selector flex-1 py-3 px-4 rounded-lg border-2 border-gray-300 transition hover:border-green-500"
+                                        data-role="manager"
+                                    >
+                                        <i class="fas fa-user-tie mr-2"></i>
+                                        Manager
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onclick="selectAdminRole('admin')"
+                                        class="role-selector flex-1 py-3 px-4 rounded-lg border-2 border-gray-300 transition hover:border-purple-500"
+                                        data-role="admin"
+                                    >
+                                        <i class="fas fa-user-shield mr-2"></i>
+                                        Admin
+                                    </button>
+                                </div>
+                                <input type="hidden" id="newUserRole" value="worker" />
                             </div>
-                            <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                    Confirm Password *
-                                </label>
-                                <input
-                                    type="password"
-                                    id="newUserConfirmPassword"
-                                    placeholder="Confirm password"
-                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                                    required
-                                />
-                            </div>
-                        </div>
-                        
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">
-                                User Role *
-                            </label>
-                            <div class="grid grid-cols-3 gap-3">
-                                <button type="button" id="roleStaffSelect" class="px-4 py-3 border-2 border-blue-500 bg-blue-50 text-blue-700 rounded-lg font-medium hover:bg-blue-100 transition">
-                                    <i class="fas fa-user-tie mr-2"></i>Staff
-                                </button>
-                                <button type="button" id="roleManagerSelect" class="px-4 py-3 border-2 border-gray-300 bg-gray-50 text-gray-700 rounded-lg font-medium hover:bg-gray-100 transition">
-                                    <i class="fas fa-user-shield mr-2"></i>Manager
-                                </button>
-                                <button type="button" id="roleAdminSelect" class="px-4 py-3 border-2 border-gray-300 bg-gray-50 text-gray-700 rounded-lg font-medium hover:bg-gray-100 transition">
-                                    <i class="fas fa-cog mr-2"></i>Admin
-                                </button>
-                            </div>
-                            <input type="hidden" id="newUserRole" value="staff" required>
-                        </div>
-                        
-                        <div class="flex gap-3 pt-2">
                             <button
                                 type="submit"
-                                class="flex-1 bg-purple-600 text-white py-3 rounded-lg font-semibold hover:bg-purple-700 transition"
+                                class="w-full bg-purple-600 text-white py-3 rounded-lg font-semibold hover:bg-purple-700 transition"
                             >
-                                <i class="fas fa-user-plus mr-2"></i>
+                                <i class="fas fa-plus mr-2"></i>
                                 Create User
                             </button>
-                            <button
-                                type="button"
-                                id="cancelCreateUserBtn"
-                                class="flex-1 bg-gray-300 text-gray-700 py-3 rounded-lg font-semibold hover:bg-gray-400 transition"
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </form>
-                </div>
-                
-                <!-- Users List -->
-                <div class="bg-white rounded-lg shadow-md">
-                    <div class="p-6 border-b border-gray-200">
-                        <h3 class="text-xl font-semibold text-gray-800">System Users</h3>
-                        <p id="usersCount" class="text-gray-600 mt-1">Total: 0 users</p>
-                    </div>
-                    
-                    <div id="usersList" class="divide-y divide-gray-200 max-h-96 overflow-y-auto">
-                        <div class="p-12 text-center text-gray-500">
-                            No users found
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Main Content Area -->
-        <div class="max-w-6xl mx-auto p-6">
-            <!-- Staff View - Request Form -->
-            <div id="workerFormContainer" class="bg-white rounded-lg shadow-md p-6 mb-6 hidden">
-                <h2 class="text-2xl font-bold mb-4 text-gray-800">Submit Bolt Request</h2>
-                <form id="requestForm" class="space-y-4">
-                    <div class="grid md:grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">
-                                From Location *
-                            </label>
-                            <input
-                                type="text"
-                                id="fromLocation"
-                                placeholder="e.g., Office Building A"
-                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                required
-                            />
-                        </div>
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">
-                                To Location *
-                            </label>
-                            <input
-                                type="text"
-                                id="toLocation"
-                                placeholder="e.g., Client Site Downtown"
-                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                required
-                            />
-                        </div>
-                    </div>
-                    
-                    <div class="grid md:grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">
-                                Preferred Time
-                            </label>
-                            <input
-                                type="datetime-local"
-                                id="requestedTime"
-                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                            />
-                        </div>
+                        </form>
                     </div>
 
+                    <!-- User Management Section -->
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">
-                            Purpose of Trip *
-                        </label>
-                        <textarea
-                            id="purpose"
-                            rows="3"
-                            placeholder="e.g., Client meeting, Site inspection..."
-                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                            required
-                        ></textarea>
+                        <h3 class="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+                            <i class="fas fa-users text-purple-600"></i>
+                            Manage Users
+                        </h3>
+                        <div id="usersList" class="space-y-3"></div>
                     </div>
-
-                    <button
-                        type="submit"
-                        class="w-full bg-green-600 text-white py-3 rounded-lg font-semibold hover:bg-green-700 transition"
-                    >
-                        Submit Request
-                    </button>
-                </form>
-            </div>
-
-            <!-- Search and Filter -->
-            <div class="bg-white rounded-lg shadow-md p-4 mb-6">
-                <div class="flex flex-col md:flex-row gap-4">
-                    <div class="flex-1 relative">
-                        <i class="fas fa-search absolute left-3 top-3 text-gray-400"></i>
-                        <input
-                            type="text"
-                            id="searchInput"
-                            placeholder="Search by worker name or location..."
-                            class="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                        />
-                    </div>
-                    <div class="flex gap-2">
-                        <i class="fas fa-filter text-gray-400 mt-2"></i>
-                        <select
-                            id="statusFilter"
-                            class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                        >
-                            <option value="all">All Status</option>
-                            <option value="pending">Pending</option>
-                            <option value="approved">Approved</option>
-                            <option value="rejected">Rejected</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Requests List -->
-            <div class="bg-white rounded-lg shadow-md">
-                <div class="p-6 border-b border-gray-200">
-                    <div class="flex justify-between items-center">
-                        <div>
-                            <h2 id="requestsTitle" class="text-2xl font-bold text-gray-800">Requests</h2>
-                            <p id="requestsCount" class="text-gray-600 mt-1">Total: 0 requests</p>
-                        </div>
-                        <div class="flex gap-2">
-                            <button
-                                id="exportViewBtn"
-                                class="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition"
-                            >
-                                <i class="fas fa-file-export"></i>
-                                Export This View
-                            </button>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Compact Requests Container -->
-                <div id="requestsContainer" class="requests-container">
-                    <div id="requestsList" class="divide-y divide-gray-200">
-                        <div class="p-12 text-center text-gray-500">
-                            No requests found
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Stats Summary -->
-            <div class="grid md:grid-cols-3 gap-4 mt-6">
-                <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                    <div class="text-yellow-800 font-semibold">Pending</div>
-                    <div id="pendingCount" class="text-3xl font-bold text-yellow-900">0</div>
-                </div>
-                <div class="bg-green-50 border border-green-200 rounded-lg p-4">
-                    <div class="text-green-800 font-semibold">Approved</div>
-                    <div id="approvedCount" class="text-3xl font-bold text-green-900">0</div>
-                </div>
-                <div class="bg-red-50 border border-red-200 rounded-lg p-4">
-                    <div class="text-red-800 font-semibold">Rejected</div>
-                    <div id="rejectedCount" class="text-3xl font-bold text-red-900">0</div>
                 </div>
             </div>
         </div>
     </div>
 
     <script>
-        // App State
+        // ==================== FIREBASE CONFIGURATION ====================
+        // IMPORTANT: Replace this with your own Firebase configuration
+        // Instructions at the bottom of this file
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY_HERE",
+            authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+            databaseURL: "https://YOUR_PROJECT_ID-default-rtdb.firebaseio.com",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_PROJECT_ID.appspot.com",
+            messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+
+        // Initialize Firebase
+        let database = null;
+        let isFirebaseInitialized = false;
+
+        try {
+            firebase.initializeApp(firebaseConfig);
+            database = firebase.database();
+            isFirebaseInitialized = true;
+            console.log('Firebase initialized successfully');
+        } catch (error) {
+            console.error('Firebase initialization error:', error);
+            console.log('Falling back to localStorage');
+        }
+
+        // ==================== STATE MANAGEMENT ====================
         let currentUser = null;
-        let requests = [];
         let users = [];
+        let requests = [];
         let notifications = [];
 
-        // DOM Elements
-        const loginModal = document.getElementById('loginModal');
-        const appContainer = document.getElementById('appContainer');
-        const loginForm = document.getElementById('loginForm');
-        const loginUsername = document.getElementById('loginUsername');
-        const loginPassword = document.getElementById('loginPassword');
-        const welcomeMessage = document.getElementById('welcomeMessage');
-        const userRoleBadge = document.getElementById('userRoleBadge');
-        const currentRoleDisplay = document.getElementById('currentRoleDisplay');
-        const workerFormContainer = document.getElementById('workerFormContainer');
-        const requestForm = document.getElementById('requestForm');
-        const searchInput = document.getElementById('searchInput');
-        const statusFilter = document.getElementById('statusFilter');
-        const requestsTitle = document.getElementById('requestsTitle');
-        const requestsCount = document.getElementById('requestsCount');
-        const requestsList = document.getElementById('requestsList');
-        const requestsContainer = document.getElementById('requestsContainer');
-        const pendingCount = document.getElementById('pendingCount');
-        const approvedCount = document.getElementById('approvedCount');
-        const rejectedCount = document.getElementById('rejectedCount');
-        const refreshBtn = document.getElementById('refreshBtn');
-        const logoutBtn = document.getElementById('logoutBtn');
-        const downloadHistoryBtn = document.getElementById('downloadHistoryBtn');
-        const exportViewBtn = document.getElementById('exportViewBtn');
-        const adminPanelBtn = document.getElementById('adminPanelBtn');
-        const adminModal = document.getElementById('adminModal');
-        const closeAdminModalBtn = document.getElementById('closeAdminModalBtn');
-        const createUserForm = document.getElementById('createUserForm');
-        const roleWorkerSelect = document.getElementById('roleWorkerSelect');
-        const roleManagerSelect = document.getElementById('roleManagerSelect');
-        const roleAdminSelect = document.getElementById('roleAdminSelect');
-        const newUserRole = document.getElementById('newUserRole');
-        const cancelCreateUserBtn = document.getElementById('cancelCreateUserBtn');
-        const usersList = document.getElementById('usersList');
-        const usersCount = document.getElementById('usersCount');
-        const managerNotification = document.getElementById('managerNotification');
-        const pendingCountDisplay = document.getElementById('pendingCountDisplay');
-        const notificationsContainer = document.getElementById('notificationsContainer');
-
-        // Initialize app
-        document.addEventListener('DOMContentLoaded', function() {
-            // Initialize default users FIRST
-            initializeDefaultUsers();
-            
-            // THEN load users
-            loadUsers();
-            
-            // Load requests
-            loadRequests();
-            
-            // Check if user is already logged in
-            const savedUser = localStorage.getItem('bolt-current-user');
-            if (savedUser) {
-                try {
-                    const userData = JSON.parse(savedUser);
-                    // Verify user still exists in system
-                    const userExists = users.find(u => u.username === userData.username);
-                    if (userExists) {
-                        currentUser = userExists;
-                        initializeApp();
-                    } else {
-                        localStorage.removeItem('bolt-current-user');
-                    }
-                } catch (e) {
-                    localStorage.removeItem('bolt-current-user');
-                }
+        // Initialize default users
+        const defaultUsers = [
+            {
+                id: 'admin-1',
+                username: 'admin',
+                password: 'admin123',
+                name: 'Administrator',
+                role: 'admin',
+                createdAt: new Date().toISOString(),
+                lastLogin: null
             }
-            
-            // Set up event listeners
-            loginForm.addEventListener('submit', handleLoginSubmit);
-            requestForm.addEventListener('submit', handleRequestSubmit);
-            searchInput.addEventListener('input', renderRequests);
-            statusFilter.addEventListener('change', renderRequests);
-            refreshBtn.addEventListener('click', () => loadRequests(true));
-            logoutBtn.addEventListener('click', handleLogout);
-            downloadHistoryBtn.addEventListener('click', downloadFullHistory);
-            exportViewBtn.addEventListener('click', exportCurrentView);
-            adminPanelBtn.addEventListener('click', openAdminPanel);
-            closeAdminModalBtn.addEventListener('click', closeAdminPanel);
-            createUserForm.addEventListener('submit', handleCreateUser);
-            cancelCreateUserBtn.addEventListener('click', () => createUserForm.reset());
-            
-            // Role selection in admin panel
-            roleWorkerSelect.addEventListener('click', () => selectAdminRole('worker'));
-            roleManagerSelect.addEventListener('click', () => selectAdminRole('manager'));
-            roleAdminSelect.addEventListener('click', () => selectAdminRole('admin'));
-            
-            // Auto-refresh every 5 seconds
-            setInterval(() => {
-                if (currentUser) {
-                    loadRequests(true);
-                }
-            }, 5000);
-            
-            // Request notification permission
-            if ('Notification' in window && Notification.permission === 'default') {
-                Notification.requestPermission();
-            }
-        });
+        ];
 
-        // Functions
-        function initializeDefaultUsers() {
+        // ==================== DATA PERSISTENCE ====================
+        async function saveUsers(usersData) {
             try {
-                const savedUsers = localStorage.getItem('bolt-users');
-                if (!savedUsers) {
-                    // Create default admin user
-                    const defaultUsers = [
-                        {
-                            id: 'admin-1',
-                            username: 'admin',
-                            password: 'admin123', // In production, this should be hashed
-                            name: 'System Administrator',
-                            role: 'admin',
-                            createdAt: new Date().toISOString(),
-                            lastLogin: null
-                        }
-                    ];
-                    localStorage.setItem('bolt-users', JSON.stringify(defaultUsers));
-                    console.log('Default admin user created');
-                }
-            } catch (error) {
-                console.error('Error initializing default users:', error);
-            }
-        }
-
-        function loadUsers() {
-            try {
-                const savedUsers = localStorage.getItem('bolt-users');
-                if (savedUsers) {
-                    users = JSON.parse(savedUsers);
-                    console.log('Loaded users:', users.length);
+                if (isFirebaseInitialized && database) {
+                    await database.ref('users').set(usersData);
+                    console.log('Users saved to Firebase');
                 } else {
-                    users = [];
-                    console.log('No users found in storage');
+                    localStorage.setItem('bolt-users', JSON.stringify(usersData));
+                    console.log('Users saved to localStorage');
                 }
-            } catch (error) {
-                console.error('Error loading users:', error);
-                users = [];
-            }
-        }
-
-        function saveUsers() {
-            try {
-                localStorage.setItem('bolt-users', JSON.stringify(users));
-                console.log('Users saved:', users.length);
+                users = usersData;
+                return true;
             } catch (error) {
                 console.error('Error saving users:', error);
-                alert('Failed to save user. Please try again.');
+                // Fallback to localStorage
+                localStorage.setItem('bolt-users', JSON.stringify(usersData));
+                users = usersData;
+                return true;
             }
         }
 
-        function handleLoginSubmit(e) {
+        async function loadUsers() {
+            try {
+                if (isFirebaseInitialized && database) {
+                    const snapshot = await database.ref('users').once('value');
+                    const data = snapshot.val();
+                    if (data && Array.isArray(data) && data.length > 0) {
+                        users = data;
+                        console.log('Users loaded from Firebase');
+                        return;
+                    }
+                }
+            } catch (error) {
+                console.error('Error loading from Firebase:', error);
+            }
+            
+            // Fallback to localStorage
+            const stored = localStorage.getItem('bolt-users');
+            if (stored) {
+                users = JSON.parse(stored);
+                console.log('Users loaded from localStorage');
+            } else {
+                users = [...defaultUsers];
+                await saveUsers(users);
+                console.log('Initialized with default users');
+            }
+        }
+
+        async function saveRequests(requestsData) {
+            try {
+                if (isFirebaseInitialized && database) {
+                    await database.ref('requests').set(requestsData);
+                    console.log('Requests saved to Firebase');
+                } else {
+                    localStorage.setItem('bolt-requests', JSON.stringify(requestsData));
+                    console.log('Requests saved to localStorage');
+                }
+                requests = requestsData;
+                renderRequests();
+                updateNotifications();
+                return true;
+            } catch (error) {
+                console.error('Error saving requests:', error);
+                localStorage.setItem('bolt-requests', JSON.stringify(requestsData));
+                requests = requestsData;
+                renderRequests();
+                updateNotifications();
+                return true;
+            }
+        }
+
+        async function loadRequests() {
+            try {
+                if (isFirebaseInitialized && database) {
+                    const snapshot = await database.ref('requests').once('value');
+                    const data = snapshot.val();
+                    if (data && Array.isArray(data)) {
+                        requests = data;
+                        console.log('Requests loaded from Firebase');
+                        return;
+                    }
+                }
+            } catch (error) {
+                console.error('Error loading requests from Firebase:', error);
+            }
+            
+            // Fallback to localStorage
+            const stored = localStorage.getItem('bolt-requests');
+            requests = stored ? JSON.parse(stored) : [];
+            console.log('Requests loaded from localStorage');
+        }
+
+        async function loadData() {
+            showSyncIndicator('Syncing...', 'syncing');
+            await loadUsers();
+            await loadRequests();
+            renderRequests();
+            updateNotifications();
+            hideSyncIndicator();
+        }
+
+        // ==================== AUTHENTICATION ====================
+        async function handleLogin(e) {
             e.preventDefault();
-            const username = loginUsername.value.trim();
-            const password = loginPassword.value.trim();
             
-            console.log('Login attempt:', username);
+            const username = document.getElementById('loginUsername').value.trim();
+            const password = document.getElementById('loginPassword').value;
             
-            if (!username || !password) {
-                alert('Please enter both username and password');
-                return;
+            // Load users first
+            await loadUsers();
+            
+            const user = users.find(u => u.username === username && u.password === password);
+            
+            if (user) {
+                currentUser = user;
+                
+                // Update last login
+                user.lastLogin = new Date().toISOString();
+                await saveUsers(users);
+                
+                // Load all data
+                await loadData();
+                
+                // Show app
+                document.getElementById('loginModal').classList.add('hidden');
+                document.getElementById('appContainer').classList.remove('hidden');
+                
+                // Update UI
+                updateUI();
+                
+                console.log('Login successful:', user.name);
+            } else {
+                alert('Invalid username or password. Please try again.\n\nDefault login:\nUsername: admin\nPassword: admin123');
             }
-            
-            // Find user
-            const user = users.find(u => u.username === username);
-            
-            if (!user) {
-                alert('User not found. Please check your username.');
-                return;
-            }
-            
-            // Check password (in production, use proper password hashing)
-            if (user.password !== password) {
-                alert('Invalid password. Please try again.');
-                return;
-            }
-            
-            // Update last login
-            user.lastLogin = new Date().toISOString();
-            saveUsers();
-            
-            // Set current user
-            currentUser = user;
-            
-            // Save to localStorage for persistence
-            localStorage.setItem('bolt-current-user', JSON.stringify(user));
-            
-            console.log('Login successful:', user.name);
-            initializeApp();
         }
 
-        function initializeApp() {
-            if (!currentUser) {
-                console.error('No current user found');
-                return;
+        function logout() {
+            if (confirm('Are you sure you want to logout?')) {
+                currentUser = null;
+                document.getElementById('loginModal').classList.remove('hidden');
+                document.getElementById('appContainer').classList.add('hidden');
+                document.getElementById('loginForm').reset();
             }
+        }
+
+        function updateUI() {
+            if (!currentUser) return;
             
-            welcomeMessage.textContent = `Welcome, ${currentUser.name}`;
-            userRoleBadge.textContent = currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1);
-            currentRoleDisplay.textContent = currentUser.role === 'admin' ? 'Admin View' : 
-                                           currentUser.role === 'manager' ? 'Manager View' : 'Worker View';
-            loginModal.classList.add('hidden');
-            appContainer.classList.remove('hidden');
+            // Update welcome message
+            document.getElementById('welcomeMessage').textContent = `Welcome, ${currentUser.name}`;
+            document.getElementById('userRoleBadge').textContent = currentUser.role.toUpperCase();
+            document.getElementById('currentRoleDisplay').textContent = `Role: ${currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1)}`;
             
-            // Set UI based on role
+            // Show/hide views based on role
+            document.getElementById('workerView').classList.add('hidden');
+            document.getElementById('managerView').classList.add('hidden');
+            document.getElementById('adminPanelBtn').classList.add('hidden');
+            
             if (currentUser.role === 'worker') {
-                workerFormContainer.classList.remove('hidden');
-                requestsTitle.textContent = 'My Requests History';
-                managerNotification.classList.add('hidden');
-                adminPanelBtn.classList.add('hidden');
+                document.getElementById('workerView').classList.remove('hidden');
             } else if (currentUser.role === 'manager') {
-                workerFormContainer.classList.add('hidden');
-                requestsTitle.textContent = 'All Requests';
-                managerNotification.classList.remove('hidden');
-                adminPanelBtn.classList.add('hidden');
+                document.getElementById('managerView').classList.remove('hidden');
             } else if (currentUser.role === 'admin') {
-                workerFormContainer.classList.add('hidden');
-                requestsTitle.textContent = 'All Requests (Admin View)';
-                managerNotification.classList.remove('hidden');
-                adminPanelBtn.classList.remove('hidden');
+                document.getElementById('workerView').classList.remove('hidden');
+                document.getElementById('managerView').classList.remove('hidden');
+                document.getElementById('adminPanelBtn').classList.remove('hidden');
             }
             
             renderRequests();
-            updateStats();
+            updateNotifications();
         }
 
-        function handleLogout() {
-            if (confirm('Are you sure you want to logout?')) {
-                localStorage.removeItem('bolt-current-user');
-                currentUser = null;
-                
-                // Reset login form
-                loginForm.reset();
-                
-                // Hide app, show login
-                appContainer.classList.add('hidden');
-                adminModal.classList.add('hidden');
-                loginModal.classList.remove('hidden');
-            }
-        }
-
-        function openAdminPanel() {
-            if (currentUser.role !== 'admin') {
-                alert('Only administrators can access the admin panel.');
-                return;
-            }
-            renderUsers();
-            adminModal.classList.remove('hidden');
-        }
-
-        function closeAdminPanel() {
-            adminModal.classList.add('hidden');
-            createUserForm.reset();
-            selectAdminRole('worker');
-        }
-
-        function selectAdminRole(role) {
-            newUserRole.value = role;
-            
-            // Update button styles
-            roleWorkerSelect.className = 'px-4 py-3 border-2 border-gray-300 bg-gray-50 text-gray-700 rounded-lg font-medium hover:bg-gray-100 transition';
-            roleManagerSelect.className = 'px-4 py-3 border-2 border-gray-300 bg-gray-50 text-gray-700 rounded-lg font-medium hover:bg-gray-100 transition';
-            roleAdminSelect.className = 'px-4 py-3 border-2 border-gray-300 bg-gray-50 text-gray-700 rounded-lg font-medium hover:bg-gray-100 transition';
-            
-            // Set active button
-            if (role === 'worker') {
-                roleWorkerSelect.className = 'px-4 py-3 border-2 border-blue-500 bg-blue-50 text-blue-700 rounded-lg font-medium hover:bg-blue-100 transition';
-            } else if (role === 'manager') {
-                roleManagerSelect.className = 'px-4 py-3 border-2 border-green-500 bg-green-50 text-green-700 rounded-lg font-medium hover:bg-green-100 transition';
-            } else if (role === 'admin') {
-                roleAdminSelect.className = 'px-4 py-3 border-2 border-purple-500 bg-purple-50 text-purple-700 rounded-lg font-medium hover:bg-purple-100 transition';
-            }
-        }
-
-        function handleCreateUser(e) {
-            e.preventDefault();
-            
-            const name = document.getElementById('newUserName').value.trim();
-            const username = document.getElementById('newUserUsername').value.trim();
-            const password = document.getElementById('newUserPassword').value;
-            const confirmPassword = document.getElementById('newUserConfirmPassword').value;
-            const role = newUserRole.value;
-            
-            // Validation
-            if (!name || !username || !password || !confirmPassword) {
-                alert('Please fill in all fields');
-                return;
-            }
-            
-            if (password !== confirmPassword) {
-                alert('Passwords do not match');
-                return;
-            }
-            
-            if (password.length < 6) {
-                alert('Password must be at least 6 characters long');
-                return;
-            }
-            
-            // Check if username already exists
-            if (users.find(u => u.username === username)) {
-                alert('Username already exists. Please choose a different one.');
-                return;
-            }
-            
-            // Create new user
-            const newUser = {
-                id: 'user-' + Date.now().toString(),
-                username: username,
-                password: password, // In production, hash this!
-                name: name,
-                role: role,
-                createdAt: new Date().toISOString(),
-                lastLogin: null
-            };
-            
-            users.push(newUser);
-            saveUsers();
-            
-            // Reset form
-            createUserForm.reset();
-            selectAdminRole('worker');
-            
-            alert(`User "${name}" created successfully as a ${role}!`);
-        }
-
-        function renderUsers() {
-            usersCount.textContent = `Total: ${users.length} users`;
-            
-            // Clear current list
-            usersList.innerHTML = '';
-            
-            if (users.length === 0) {
-                usersList.innerHTML = '<div class="p-12 text-center text-gray-500">No users found</div>';
-                return;
-            }
-            
-            // Sort users by role (admins first, then managers, then workers)
-            const sortedUsers = [...users].sort((a, b) => {
-                const roleOrder = { admin: 0, manager: 1, worker: 2 };
-                return roleOrder[a.role] - roleOrder[b.role];
-            });
-            
-            // Render each user
-            sortedUsers.forEach(user => {
-                const userDiv = document.createElement('div');
-                userDiv.className = 'p-6 hover:bg-gray-50 transition';
-                
-                const roleClass = user.role === 'worker' ? 'role-worker' : 
-                                 user.role === 'manager' ? 'role-manager' : 'role-admin';
-                
-                const roleIcon = user.role === 'worker' ? 'fa-user-tie' : 
-                                user.role === 'manager' ? 'fa-user-shield' : 'fa-cog';
-                
-                userDiv.innerHTML = `
-                    <div class="flex justify-between items-start mb-3">
-                        <div class="flex items-center gap-3">
-                            <i class="fas ${roleIcon} text-gray-600"></i>
-                            <div>
-                                <span class="font-semibold text-lg text-gray-800">
-                                    ${user.name}
-                                </span>
-                                <p class="text-sm text-gray-600">@${user.username}</p>
-                            </div>
-                            <span class="px-3 py-1 rounded-full text-sm font-medium ${roleClass}">
-                                ${user.role.toUpperCase()}
-                            </span>
-                        </div>
-                        <div class="text-right">
-                            <button
-                                onclick="deleteUser('${user.id}')"
-                                class="text-red-600 hover:text-red-800 p-2"
-                                ${user.username === 'admin' ? 'disabled style="opacity:0.5; cursor:not-allowed;"' : ''}
-                            >
-                                <i class="fas fa-trash"></i>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="grid md:grid-cols-2 gap-4 mb-4">
-                        <div>
-                            <p class="text-sm text-gray-600">Created</p>
-                            <p class="font-medium text-gray-800">${new Date(user.createdAt).toLocaleString()}</p>
-                        </div>
-                        <div>
-                            <p class="text-sm text-gray-600">Last Login</p>
-                            <p class="font-medium text-gray-800">${user.lastLogin ? new Date(user.lastLogin).toLocaleString() : 'Never'}</p>
-                        </div>
-                    </div>
-                `;
-                
-                usersList.appendChild(userDiv);
-            });
-        }
-
-        function loadRequests(checkForUpdates = false) {
-            try {
-                const savedRequests = localStorage.getItem('bolt-requests');
-                if (savedRequests) {
-                    const loadedRequests = JSON.parse(savedRequests);
-                    
-                    if (checkForUpdates && currentUser) {
-                        checkForNewNotifications(loadedRequests);
-                    }
-                    
-                    requests = loadedRequests;
-                    if (currentUser) {
-                        renderRequests();
-                        updateStats();
-                        updateManagerNotification();
-                    }
-                } else {
-                    requests = [];
-                }
-            } catch (error) {
-                console.log('No existing requests found, starting fresh');
-                requests = [];
-            }
-        }
-
-        function saveRequests(updatedRequests) {
-            try {
-                localStorage.setItem('bolt-requests', JSON.stringify(updatedRequests));
-                requests = updatedRequests;
-                renderRequests();
-                updateStats();
-                updateManagerNotification();
-            } catch (error) {
-                console.error('Error saving requests:', error);
-                alert('Failed to save request. Please try again.');
-            }
-        }
-
-        function handleRequestSubmit(e) {
+        // ==================== REQUEST MANAGEMENT ====================
+        async function handleRequestSubmit(e) {
             e.preventDefault();
             
             const fromLocation = document.getElementById('fromLocation').value;
@@ -962,111 +650,94 @@
             };
 
             const updatedRequests = [newRequest, ...requests];
-            saveRequests(updatedRequests);
+            const success = await saveRequests(updatedRequests);
 
-            // Reset form
-            document.getElementById('requestForm').reset();
-            alert('Request submitted successfully! Your manager will be notified.');
-        }
-
-        function checkForNewNotifications(newRequests) {
-            const newNotifications = [];
-
-            newRequests.forEach(req => {
-                const oldReq = requests.find(r => r.id === req.id);
-                
-                // For managers/admins: notify about new pending requests
-                if ((currentUser.role === 'manager' || currentUser.role === 'admin') && req.status === 'pending') {
-                    if (!oldReq || (oldReq && oldReq.status !== 'pending' && req.status === 'pending')) {
-                        newNotifications.push({
-                            id: `new-${req.id}`,
-                            type: 'new-request',
-                            message: `New request from ${req.workerName}`,
-                            timestamp: Date.now()
-                        });
-                    }
-                }
-                
-                // For workers: notify about status changes on their requests
-                if (currentUser.role === 'worker' && req.workerName === currentUser.name) {
-                    if (oldReq && oldReq.status === 'pending' && req.status !== 'pending') {
-                        newNotifications.push({
-                            id: `status-${req.id}`,
-                            type: req.status,
-                            message: `Your request to ${req.toLocation} was ${req.status} by ${req.approvedBy}`,
-                            timestamp: Date.now()
-                        });
-                        
-                        // Show browser notification if available
-                        if ('Notification' in window && Notification.permission === 'granted') {
-                            new Notification('Bolt Request Update', {
-                                body: `Your request was ${req.status}!`,
-                                icon: '🚗'
-                            });
-                        }
-                    }
-                }
-            });
-
-            if (newNotifications.length > 0) {
-                notifications = [...newNotifications, ...notifications].slice(0, 10);
-                renderNotifications();
-                playNotificationSound();
+            if (success) {
+                document.getElementById('requestForm').reset();
+                alert('Request submitted successfully! Your manager will be notified.');
             }
         }
 
-        function renderNotifications() {
-            notificationsContainer.innerHTML = '';
+        function renderRequests() {
+            if (!currentUser) return;
             
-            notifications.slice(0, 3).forEach(notif => {
-                const notificationDiv = document.createElement('div');
-                notificationDiv.className = `flex items-start gap-3 p-4 rounded-lg shadow-lg animate-slide-in ${
-                    notif.type === 'approved' ? 'bg-green-100 border-2 border-green-500' :
-                    notif.type === 'rejected' ? 'bg-red-100 border-2 border-red-500' :
-                    'bg-blue-100 border-2 border-blue-500'
-                }`;
-                
-                notificationDiv.innerHTML = `
-                    <i class="fas fa-bell mt-0.5 flex-shrink-0"></i>
-                    <div class="flex-1">
-                        <p class="font-semibold text-sm">${notif.message}</p>
-                        <p class="text-xs text-gray-600 mt-1">
-                            ${new Date(notif.timestamp).toLocaleTimeString()}
-                        </p>
-                    </div>
-                    <button onclick="dismissNotification('${notif.id}')" class="text-gray-500 hover:text-gray-700">
-                        ✕
-                    </button>
-                `;
-                
-                notificationsContainer.appendChild(notificationDiv);
-            });
-        }
-
-        function playNotificationSound() {
-            try {
-                const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-                const oscillator = audioContext.createOscillator();
-                const gainNode = audioContext.createGain();
-                
-                oscillator.connect(gainNode);
-                gainNode.connect(audioContext.destination);
-                
-                oscillator.frequency.value = 800;
-                oscillator.type = 'sine';
-                gainNode.gain.value = 0.3;
-                
-                oscillator.start();
-                setTimeout(() => {
-                    oscillator.stop();
-                }, 200);
-            } catch (e) {
-                console.log("Could not play sound:", e);
+            // Worker's requests
+            const workerRequests = requests.filter(r => r.workerName === currentUser.name);
+            const workerListEl = document.getElementById('workerRequestsList');
+            
+            if (workerListEl) {
+                if (workerRequests.length === 0) {
+                    workerListEl.innerHTML = '<p class="text-gray-500 text-center py-8">No requests yet. Submit your first request above!</p>';
+                } else {
+                    workerListEl.innerHTML = workerRequests.map(req => `
+                        <div class="compact-request-item">
+                            <div class="flex justify-between items-start">
+                                <div class="flex-1">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <span class="status-badge status-${req.status}">${req.status.toUpperCase()}</span>
+                                        <span class="text-xs text-gray-500">${new Date(req.requestDate).toLocaleDateString()}</span>
+                                    </div>
+                                    <div class="font-semibold text-gray-800 mb-1">
+                                        <i class="fas fa-map-marker-alt text-green-600 mr-1"></i>
+                                        ${req.fromLocation} → ${req.toLocation}
+                                    </div>
+                                    <p class="text-sm text-gray-600 mb-1">${req.purpose}</p>
+                                    ${req.requestedTime ? `<p class="text-xs text-gray-500"><i class="far fa-clock mr-1"></i>${new Date(req.requestedTime).toLocaleString()}</p>` : ''}
+                                    ${req.approvedBy ? `<p class="text-xs text-gray-600 mt-2"><i class="fas fa-user-check mr-1"></i>Reviewed by: ${req.approvedBy}</p>` : ''}
+                                </div>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            }
+            
+            // Manager's pending requests
+            const pendingRequests = requests.filter(r => r.status === 'pending');
+            const managerListEl = document.getElementById('managerRequestsList');
+            
+            if (managerListEl) {
+                if (pendingRequests.length === 0) {
+                    managerListEl.innerHTML = '<p class="text-gray-500 text-center py-8">No pending requests at the moment.</p>';
+                } else {
+                    managerListEl.innerHTML = pendingRequests.map(req => `
+                        <div class="compact-request-item">
+                            <div class="flex justify-between items-start gap-4">
+                                <div class="flex-1">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <span class="font-semibold text-gray-800">${req.workerName}</span>
+                                        <span class="text-xs text-gray-500">${new Date(req.requestDate).toLocaleDateString()}</span>
+                                    </div>
+                                    <div class="font-semibold text-gray-800 mb-1">
+                                        <i class="fas fa-map-marker-alt text-green-600 mr-1"></i>
+                                        ${req.fromLocation} → ${req.toLocation}
+                                    </div>
+                                    <p class="text-sm text-gray-600 mb-1">${req.purpose}</p>
+                                    ${req.requestedTime ? `<p class="text-xs text-gray-500"><i class="far fa-clock mr-1"></i>${new Date(req.requestedTime).toLocaleString()}</p>` : ''}
+                                </div>
+                                <div class="flex gap-2">
+                                    <button
+                                        onclick="handleApproval('${req.id}', true)"
+                                        class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg transition"
+                                    >
+                                        <i class="fas fa-check mr-1"></i>
+                                        Approve
+                                    </button>
+                                    <button
+                                        onclick="handleApproval('${req.id}', false)"
+                                        class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg transition"
+                                    >
+                                        <i class="fas fa-times mr-1"></i>
+                                        Reject
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `).join('');
+                }
             }
         }
 
-        function handleApproval(requestId, approved) {
-            // Check if user has permission (manager or admin)
+        async function handleApproval(requestId, approved) {
             if (currentUser.role !== 'manager' && currentUser.role !== 'admin') {
                 alert('Only managers or administrators can approve or reject requests.');
                 return;
@@ -1084,332 +755,146 @@
                 return req;
             });
 
-            saveRequests(updatedRequests);
+            const success = await saveRequests(updatedRequests);
             
-            const request = requests.find(r => r.id === requestId);
-            alert(`Request ${approved ? 'approved' : 'rejected'}! ${request.workerName} will be notified.`);
-        }
-
-        function getStatusColor(status) {
-            switch (status) {
-                case 'approved': return 'status-approved';
-                case 'rejected': return 'status-rejected';
-                default: return 'status-pending';
+            if (success) {
+                const request = requests.find(r => r.id === requestId);
+                alert(`Request ${approved ? 'approved' : 'rejected'}! ${request.workerName} will be notified.`);
             }
         }
 
-        function getStatusIcon(status) {
-            switch (status) {
-                case 'approved': return '<i class="fas fa-check-circle text-green-600 text-sm"></i>';
-                case 'rejected': return '<i class="fas fa-times-circle text-red-600 text-sm"></i>';
-                default: return '<i class="fas fa-clock text-yellow-600 text-sm"></i>';
-            }
-        }
-
-        function renderRequests() {
+        // ==================== NOTIFICATIONS ====================
+        function updateNotifications() {
             if (!currentUser) return;
             
-            const searchTerm = searchInput.value.toLowerCase();
-            const filterStatus = statusFilter.value;
-            
-            // Filter requests
-            const filteredRequests = requests.filter(req => {
-                const matchesSearch = req.workerName.toLowerCase().includes(searchTerm) ||
-                                     req.fromLocation.toLowerCase().includes(searchTerm) ||
-                                     req.toLocation.toLowerCase().includes(searchTerm);
-                const matchesFilter = filterStatus === 'all' || req.status === filterStatus;
-                
-                // If worker view, only show their requests
-                if (currentUser.role === 'worker') {
-                    return matchesSearch && matchesFilter && req.workerName === currentUser.name;
-                }
-                
-                return matchesSearch && matchesFilter;
-            });
-            
-            // Update count
-            requestsCount.textContent = `Total: ${filteredRequests.length} requests`;
-            
-            // Clear current list
-            requestsList.innerHTML = '';
-            
-            if (filteredRequests.length === 0) {
-                requestsList.innerHTML = '<div class="p-12 text-center text-gray-500">No requests found</div>';
-                return;
-            }
-            
-            // Render each request in compact format
-            filteredRequests.forEach(request => {
-                const requestDiv = document.createElement('div');
-                requestDiv.className = 'compact-request-item';
-                
-                const statusColor = getStatusColor(request.status);
-                const statusIcon = getStatusIcon(request.status);
-                
-                // Only show approval buttons to managers/admins for pending requests
-                let approvalButtons = '';
-                if ((currentUser.role === 'manager' || currentUser.role === 'admin') && request.status === 'pending') {
-                    approvalButtons = `
-                        <div class="mt-3 flex gap-2">
-                            <button
-                                onclick="handleApproval('${request.id}', true)"
-                                class="flex-1 bg-green-600 text-white py-1 px-3 rounded-lg text-sm font-semibold hover:bg-green-700 transition flex items-center justify-center gap-1"
-                            >
-                                <i class="fas fa-check-circle text-xs"></i>
-                                Approve
-                            </button>
-                            <button
-                                onclick="handleApproval('${request.id}', false)"
-                                class="flex-1 bg-red-600 text-white py-1 px-3 rounded-lg text-sm font-semibold hover:bg-red-700 transition flex items-center justify-center gap-1"
-                            >
-                                <i class="fas fa-times-circle text-xs"></i>
-                                Reject
-                            </button>
-                        </div>
-                    `;
-                }
-                
-                let approvedInfo = '';
-                if (request.approvedBy) {
-                    approvedInfo = `
-                        <div class="mt-2 pt-2 border-t border-gray-200 text-xs text-gray-600">
-                            ${request.status === 'approved' ? 'Approved' : 'Rejected'} by ${request.approvedBy} • ${new Date(request.approvedDate).toLocaleDateString()}
-                        </div>
-                    `;
-                }
-                
-                // Compact display - show essential info only
-                requestDiv.innerHTML = `
-                    <div class="flex justify-between items-start mb-2">
-                        <div class="flex-1">
-                            <div class="flex items-center gap-2 mb-1">
-                                <i class="fas fa-user text-gray-500 text-sm"></i>
-                                <span class="font-semibold text-gray-800">
-                                    ${request.workerName}
-                                </span>
-                                <span class="status-badge ${statusColor}">
-                                    ${statusIcon}
-                                    ${request.status.toUpperCase()}
-                                </span>
-                            </div>
-                            
-                            <div class="grid grid-cols-2 gap-2 mb-2">
-                                <div class="flex items-start gap-1">
-                                    <i class="fas fa-map-marker-alt text-green-500 text-xs mt-0.5"></i>
-                                    <div>
-                                        <p class="text-xs text-gray-600">From</p>
-                                        <p class="text-sm font-medium text-gray-800 truncate">${request.fromLocation}</p>
-                                    </div>
-                                </div>
-                                <div class="flex items-start gap-1">
-                                    <i class="fas fa-map-marker-alt text-red-500 text-xs mt-0.5"></i>
-                                    <div>
-                                        <p class="text-xs text-gray-600">To</p>
-                                        <p class="text-sm font-medium text-gray-800 truncate">${request.toLocation}</p>
-                                    </div>
-                                </div>
-                            </div>
-                            
-                            <p class="text-sm text-gray-700 mb-2 line-clamp-2">${request.purpose}</p>
-                            
-                            <div class="flex flex-wrap gap-3 text-xs text-gray-600">
-                                <div class="flex items-center gap-1">
-                                    <i class="fas fa-calendar text-xs"></i>
-                                    <span>${new Date(request.requestDate).toLocaleDateString()}</span>
-                                </div>
-                                ${request.requestedTime ? `
-                                <div class="flex items-center gap-1">
-                                    <i class="fas fa-clock text-xs"></i>
-                                    <span>${new Date(request.requestedTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
-                                </div>
-                                ` : ''}
-                            </div>
-                        </div>
-                    </div>
-                    ${approvedInfo}
-                    ${approvalButtons}
-                `;
-                
-                requestsList.appendChild(requestDiv);
-            });
-        }
-
-        function updateStats() {
-            if (!currentUser) return;
-            
-            let statsRequests = requests;
-            
-            // For workers, only count their own requests
-            if (currentUser.role === 'worker') {
-                statsRequests = requests.filter(req => req.workerName === currentUser.name);
-            }
-            
-            const pending = statsRequests.filter(r => r.status === 'pending').length;
-            const approved = statsRequests.filter(r => r.status === 'approved').length;
-            const rejected = statsRequests.filter(r => r.status === 'rejected').length;
-            
-            pendingCount.textContent = pending;
-            approvedCount.textContent = approved;
-            rejectedCount.textContent = rejected;
-        }
-
-        function updateManagerNotification() {
-            if (!currentUser) return;
-            
-            const pendingRequests = requests.filter(r => r.status === 'pending').length;
+            const pendingCount = requests.filter(r => r.status === 'pending').length;
             
             if (currentUser.role === 'manager' || currentUser.role === 'admin') {
-                pendingCountDisplay.textContent = pendingRequests;
-                if (pendingRequests > 0) {
-                    managerNotification.classList.remove('hidden');
+                const notifEl = document.getElementById('managerNotification');
+                if (pendingCount > 0) {
+                    notifEl.classList.remove('hidden');
+                    document.getElementById('pendingCount').textContent = pendingCount;
                 } else {
-                    managerNotification.classList.add('hidden');
+                    notifEl.classList.add('hidden');
                 }
             }
         }
 
-        function exportCurrentView() {
-            const searchTerm = searchInput.value.toLowerCase();
-            const filterStatus = statusFilter.value;
-            
-            // Filter requests (same logic as renderRequests)
-            let filteredRequests = requests.filter(req => {
-                const matchesSearch = req.workerName.toLowerCase().includes(searchTerm) ||
-                                     req.fromLocation.toLowerCase().includes(searchTerm) ||
-                                     req.toLocation.toLowerCase().includes(searchTerm);
-                const matchesFilter = filterStatus === 'all' || req.status === filterStatus;
-                
-                // If worker view, only show their requests
-                if (currentUser.role === 'worker') {
-                    return matchesSearch && matchesFilter && req.workerName === currentUser.name;
-                }
-                
-                return matchesSearch && matchesFilter;
+        // ==================== ADMIN PANEL ====================
+        function openAdminPanel() {
+            document.getElementById('adminPanelModal').classList.remove('hidden');
+            document.getElementById('adminPanelModal').classList.add('flex');
+            renderUsers();
+        }
+
+        function closeAdminPanel() {
+            document.getElementById('adminPanelModal').classList.add('hidden');
+            document.getElementById('adminPanelModal').classList.remove('flex');
+        }
+
+        function selectAdminRole(role) {
+            document.querySelectorAll('.role-selector').forEach(btn => {
+                btn.classList.remove('role-worker', 'role-manager', 'role-admin');
+                btn.classList.add('border-gray-300');
             });
             
-            if (filteredRequests.length === 0) {
-                alert('No requests to export in the current view.');
+            const selectedBtn = document.querySelector(`[data-role="${role}"]`);
+            selectedBtn.classList.add(`role-${role}`);
+            selectedBtn.classList.remove('border-gray-300');
+            
+            document.getElementById('newUserRole').value = role;
+        }
+
+        async function handleCreateUser(e) {
+            e.preventDefault();
+            
+            const name = document.getElementById('newUserName').value.trim();
+            const username = document.getElementById('newUserUsername').value.trim();
+            const password = document.getElementById('newUserPassword').value;
+            const confirmPassword = document.getElementById('newUserConfirmPassword').value;
+            const role = document.getElementById('newUserRole').value;
+            
+            if (!name || !username || !password || !confirmPassword) {
+                alert('Please fill in all fields');
                 return;
             }
             
-            const csvContent = convertToCSV(filteredRequests);
-            const dateStr = new Date().toISOString().split('T')[0];
-            const timeStr = new Date().toTimeString().split(' ')[0].replace(/:/g, '-');
-            downloadCSV(csvContent, `bolt-requests-${currentUser.role}-${dateStr}-${timeStr}-view.csv`);
-        }
-
-        function downloadFullHistory() {
-            let requestsToExport = requests;
-            
-            // For workers, only export their own requests
-            if (currentUser.role === 'worker') {
-                requestsToExport = requests.filter(req => req.workerName === currentUser.name);
-            }
-            
-            if (requestsToExport.length === 0) {
-                alert('No requests to download.');
+            if (password !== confirmPassword) {
+                alert('Passwords do not match');
                 return;
             }
             
-            const csvContent = convertToCSV(requestsToExport);
-            const dateStr = new Date().toISOString().split('T')[0];
-            const timeStr = new Date().toTimeString().split(' ')[0].replace(/:/g, '-');
-            const roleLabel = currentUser.role === 'admin' ? 'all' : 'my';
-            downloadCSV(csvContent, `bolt-requests-${roleLabel}-${dateStr}-${timeStr}.csv`);
-        }
-
-        function convertToCSV(requestsArray) {
-            const headers = ['ID', 'Worker Name', 'From Location', 'To Location', 'Purpose', 'Request Date', 'Preferred Time', 'Status', 'Approved/Rejected By', 'Approval Date'];
+            if (password.length < 6) {
+                alert('Password must be at least 6 characters long');
+                return;
+            }
             
-            const rows = requestsArray.map(req => {
-                // FIXED: Use the correct variable name 'req.requestedTime' not 'request.requestedTime'
-                const preferredTime = req.requestedTime ? new Date(req.requestedTime).toLocaleString() : 'Not specified';
-                const approvalDate = req.approvedDate ? new Date(req.approvedDate).toLocaleString() : 'N/A';
-                
-                return [
-                    req.id,
-                    req.workerName,
-                    req.fromLocation,
-                    req.toLocation,
-                    req.purpose,
-                    new Date(req.requestDate).toLocaleString(),
-                    preferredTime,
-                    req.status.toUpperCase(),
-                    req.approvedBy || 'N/A',
-                    approvalDate
-                ];
-            });
+            if (users.find(u => u.username === username)) {
+                alert('Username already exists. Please choose a different one.');
+                return;
+            }
             
-            // Escape quotes and wrap fields with commas in quotes
-            const escapeField = (field) => {
-                if (field === null || field === undefined) return '';
-                const stringField = String(field);
-                if (stringField.includes(',') || stringField.includes('"') || stringField.includes('\n')) {
-                    return `"${stringField.replace(/"/g, '""')}"`;
-                }
-                return stringField;
+            const newUser = {
+                id: 'user-' + Date.now().toString(),
+                username: username,
+                password: password,
+                name: name,
+                role: role,
+                createdAt: new Date().toISOString(),
+                lastLogin: null
             };
             
-            const csvRows = [
-                headers.map(escapeField).join(','),
-                ...rows.map(row => row.map(escapeField).join(','))
-            ];
+            users.push(newUser);
+            const success = await saveUsers(users);
             
-            return csvRows.join('\n');
-        }
-
-        function downloadCSV(csvContent, fileName) {
-            try {
-                // Create a Blob with the CSV content
-                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-                
-                // Create a temporary anchor element
-                const link = document.createElement('a');
-                
-                // Create a URL for the blob
-                const url = URL.createObjectURL(blob);
-                
-                // Set the anchor properties
-                link.href = url;
-                link.setAttribute('download', fileName);
-                link.style.visibility = 'hidden';
-                
-                // Add to document, click, and remove
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-                
-                // Clean up the URL object
-                URL.revokeObjectURL(url);
-                
-                alert(`History downloaded as ${fileName}`);
-            } catch (error) {
-                console.error('Error downloading CSV:', error);
-                alert('Failed to download history. Please try again.');
+            if (success) {
+                document.getElementById('createUserForm').reset();
+                selectAdminRole('worker');
+                renderUsers();
+                alert(`User "${name}" created successfully as a ${role}!`);
             }
         }
 
-        // Make functions available globally
-        window.dismissNotification = function(notifId) {
-            notifications = notifications.filter(n => n.id !== notifId);
-            renderNotifications();
-        };
-        
-        window.handleApproval = handleApproval;
-        window.deleteUser = function(userId) {
+        function renderUsers() {
+            const usersList = document.getElementById('usersList');
+            if (!usersList) return;
+            
+            usersList.innerHTML = users.map(user => `
+                <div class="bg-gray-50 p-4 rounded-lg flex justify-between items-center">
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="font-semibold text-gray-800">${user.name}</span>
+                            <span class="status-badge role-${user.role}">${user.role.toUpperCase()}</span>
+                        </div>
+                        <p class="text-sm text-gray-600">Username: ${user.username}</p>
+                        <p class="text-xs text-gray-500">Created: ${new Date(user.createdAt).toLocaleDateString()}</p>
+                        ${user.lastLogin ? `<p class="text-xs text-gray-500">Last login: ${new Date(user.lastLogin).toLocaleString()}</p>` : ''}
+                    </div>
+                    ${user.username !== 'admin' ? `
+                        <button
+                            onclick="deleteUser('${user.id}')"
+                            class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg transition"
+                        >
+                            <i class="fas fa-trash mr-1"></i>
+                            Delete
+                        </button>
+                    ` : '<span class="text-gray-500 text-sm italic">Default Admin</span>'}
+                </div>
+            `).join('');
+        }
+
+        async function deleteUser(userId) {
             if (!confirm('Are you sure you want to delete this user? This action cannot be undone.')) {
                 return;
             }
             
             const user = users.find(u => u.id === userId);
             
-            // Prevent deleting the default admin
             if (user.username === 'admin') {
                 alert('Cannot delete the default administrator account.');
                 return;
             }
             
-            // Check if user has any pending requests
             const userRequests = requests.filter(r => r.workerName === user.name);
             const pendingRequests = userRequests.filter(r => r.status === 'pending');
             
@@ -1419,10 +904,168 @@
             }
             
             users = users.filter(u => u.id !== userId);
-            saveUsers();
-            renderUsers();
-            alert(`User "${user.name}" deleted successfully.`);
-        };
+            const success = await saveUsers(users);
+            
+            if (success) {
+                renderUsers();
+                alert(`User "${user.name}" deleted successfully.`);
+            }
+        }
+
+        // ==================== DOWNLOAD HISTORY ====================
+        function downloadHistory() {
+            const data = {
+                exportDate: new Date().toISOString(),
+                requests: requests,
+                users: users.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role }))
+            };
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `bolt-requests-${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        // ==================== SYNC INDICATOR ====================
+        function showSyncIndicator(message, status = 'syncing') {
+            const indicator = document.getElementById('syncIndicator');
+            const statusEl = document.getElementById('syncStatus');
+            
+            indicator.classList.remove('hidden', 'offline', 'syncing');
+            if (status !== 'online') {
+                indicator.classList.add(status);
+            }
+            statusEl.textContent = message;
+            
+            indicator.classList.remove('hidden');
+        }
+
+        function hideSyncIndicator() {
+            setTimeout(() => {
+                document.getElementById('syncIndicator').classList.add('hidden');
+            }, 1000);
+        }
+
+        function updateNetworkStatus() {
+            const statusEl = document.getElementById('networkStatus');
+            if (isFirebaseInitialized) {
+                statusEl.textContent = '🌐 Real-time Sync Enabled';
+                statusEl.classList.remove('text-red-600');
+                statusEl.classList.add('text-green-600');
+            } else {
+                statusEl.textContent = '📱 Local Storage Mode (Configure Firebase for sync)';
+                statusEl.classList.remove('text-green-600');
+                statusEl.classList.add('text-red-600');
+            }
+        }
+
+        // ==================== FIREBASE REALTIME LISTENERS ====================
+        if (isFirebaseInitialized && database) {
+            database.ref('requests').on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data && Array.isArray(data)) {
+                    requests = data;
+                    if (currentUser) {
+                        renderRequests();
+                        updateNotifications();
+                    }
+                }
+            });
+
+            database.ref('users').on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data && Array.isArray(data)) {
+                    users = data;
+                }
+            });
+        }
+
+        // Initialize
+        updateNetworkStatus();
+        loadData();
     </script>
+
+    <!--
+    ==================== SETUP INSTRUCTIONS ====================
+    
+    TO MAKE THIS WORK WITH FIREBASE (REAL-TIME SYNC ACROSS DEVICES):
+    
+    1. Go to https://firebase.google.com/
+    2. Click "Get Started" and create a new project
+    3. Name it "bolt-requests" or similar
+    4. Enable "Realtime Database" (not Firestore)
+       - In the Firebase Console, go to Build > Realtime Database
+       - Click "Create Database"
+       - Choose a location
+       - Start in "Test mode" (we'll secure it later)
+    
+    5. Get your Firebase configuration:
+       - Go to Project Settings (gear icon) > General
+       - Scroll down to "Your apps"
+       - Click the Web icon (</>)
+       - Register your app
+       - Copy the firebaseConfig object
+    
+    6. Replace the firebaseConfig at the top of the script section with your config:
+       
+       const firebaseConfig = {
+           apiKey: "YOUR_ACTUAL_API_KEY",
+           authDomain: "your-project-id.firebaseapp.com",
+           databaseURL: "https://your-project-id-default-rtdb.firebaseio.com",
+           projectId: "your-project-id",
+           storageBucket: "your-project-id.appspot.com",
+           messagingSenderId: "123456789",
+           appId: "1:123456789:web:abcdef123456"
+       };
+    
+    7. Set up database rules (for testing - secure later):
+       - Go to Realtime Database > Rules
+       - Use these rules:
+       
+       {
+         "rules": {
+           ".read": true,
+           ".write": true
+         }
+       }
+       
+       - Click "Publish"
+    
+    8. Deploy to GitHub Pages:
+       - Create a new repository on GitHub
+       - Upload this index.html file
+       - Go to repository Settings > Pages
+       - Select your branch (main/master) and root folder
+       - Click Save
+       - Your app will be live at https://yourusername.github.io/repository-name/
+    
+    9. For production, secure your Firebase rules:
+       
+       {
+         "rules": {
+           "users": {
+             ".read": true,
+             ".write": true
+           },
+           "requests": {
+             ".read": true,
+             ".write": true
+           }
+         }
+       }
+    
+    TROUBLESHOOTING:
+    - If Firebase doesn't work, the app will automatically fall back to localStorage
+    - Check the browser console (F12) for error messages
+    - Make sure your databaseURL ends with your project name and region
+    - Verify that Realtime Database is enabled (not Firestore)
+    
+    DEFAULT LOGIN:
+    Username: admin
+    Password: admin123
+    -->
 </body>
 </html>
